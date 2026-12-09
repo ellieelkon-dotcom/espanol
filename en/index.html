@@ -517,12 +517,33 @@ function readList(text){
   });
   return out;
 }
+// The address of a Google Sheet in the browser's bar serves a web page, not a list.
+// Turn it into the endpoint that serves the rows, so an ordinary link works too.
+function listUrl(raw){
+  const u=String(raw||"").trim();
+  if(!/^https?:\/\/docs\.google\.com\/spreadsheets\//i.test(u)) return u;
+  if(/output=csv|tqx=out:csv/i.test(u)) return u;                  // already a CSV endpoint
+  const gid=(u.match(/[#&?]gid=(\d+)/)||[])[1];
+  const pub=u.match(/\/spreadsheets\/d\/e\/([^/?#]+)/);             // published to the web
+  if(pub) return `https://docs.google.com/spreadsheets/d/e/${pub[1]}/pub?output=csv`+(gid?`&gid=${gid}`:"");
+  const id=(u.match(/\/spreadsheets\/d\/([a-zA-Z0-9_-]+)/)||[])[1]; // an ordinary share or edit link
+  if(id) return `https://docs.google.com/spreadsheets/d/${id}/gviz/tq?tqx=out:csv`+(gid?`&gid=${gid}`:"");
+  return u;
+}
+const SHEET_SHUT="That sheet is not readable without signing in, so a web page came back instead of the rows. In the sheet: Share, General access, Anyone with the link, Viewer. Or File, Share, Publish to web, CSV.";
 async function fetchList(url){
   let r;
-  try{ r=await fetch(url,{cache:"no-cache"}); }
+  const target=listUrl(url);
+  try{ r=await fetch(target,{cache:"no-cache"}); }
   catch(e){ throw new Error("A browser is not allowed to read that link. Some sites block it. Open the list, copy it, and use Paste a list instead."); }
-  if(!r.ok) throw new Error(`That link answered ${r.status}. A Google Sheet has to be published to the web (File, Share, Publish to web, CSV) rather than only shared.`);
-  return readList(await r.text());
+  if(!r.ok) throw new Error(target===url
+    ? `That link answered ${r.status}. A Google Sheet has to be published to the web (File, Share, Publish to web, CSV) rather than only shared.`
+    : `That sheet answered ${r.status}. Check the link, and that the sheet still exists.`);
+  const text=await r.text();
+  // a sign-in or error page, never a list: say so rather than reading its markup as columns
+  if(/^\s*<(!doctype|html)\b/i.test(text)) throw new Error(/docs\.google\.com/i.test(target)?SHEET_SHUT
+    :"That link gave back a web page, not a list. Use a link that serves the rows themselves, such as a CSV.");
+  return readList(text);
 }
 async function boot(){
   const asked=new URLSearchParams(location.search).get("deck");
