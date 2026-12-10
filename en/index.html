@@ -102,6 +102,9 @@ button{cursor:pointer}
 .accents{display:flex;gap:6px;flex-wrap:wrap;justify-content:center;direction:ltr}
 .accents button{min-width:42px;height:42px;border-radius:11px;border:2px solid var(--line);background:var(--surface);color:var(--ink);font-size:19px}
 .typed{font-size:15px;color:var(--ink)}
+.lesson{background:var(--pri);color:var(--pri-ink);border-radius:18px;padding:16px;display:flex;flex-direction:column;gap:10px}
+.lesson b{font-size:19px}
+.lesson .small{opacity:.85}
 .sheet{overflow-x:auto;border:1px solid var(--line);border-radius:12px}
 .sheet table{border-collapse:collapse;font-size:13px;direction:ltr;min-width:100%}
 .sheet th,.sheet td{border-inline-end:1px solid var(--line);border-block-end:1px solid var(--line);padding:7px 10px;text-align:start;white-space:nowrap}
@@ -630,6 +633,12 @@ function home(){
       <div class="medal"><b>${st}</b><span>${st===1?"day streak":"day streak"}</span></div></section>
     <div class="parts">${tile("w")}${tile("g")}${tile("l")}</div>
     ${next?`<button class="cta" id="cta">Continue: ${PNAME[next]}</button>`:(miss?`<button class="cta" id="cta">Review my ${miss} mistakes</button>`:"")}
+    ${lastLesson()?(()=>{ const d=lastLesson(), w=lessonCards(d).length,
+        gq=(C.grammar.items||[]).filter(i=>lessonTopics(d).includes(i[0])).length,
+        left=lessonCards(d).filter(c=>!S.srs[c.id]).length;
+      return `<section class="lesson"><div class="rowline"><b>Go over the last lesson</b><span class="small">${esc(lessonLabel(d))}</span></div>
+        <p class="small">${w} words${gq?` · ${gq} grammar questions`:""}${left?` · ${left} not met yet`:" · all met"}</p>
+        <button class="cta" id="lesson">Start the review</button></section>`; })():""}
     <section style="display:flex;flex-direction:column;gap:8px"><span class="label">Free practice</span>
       <div class="chips">
         <button class="chipbtn" data-free="w">Words</button>
@@ -637,13 +646,14 @@ function home(){
         <button class="chipbtn" data-free="m">My mistakes${lapsedCards().length?` <span class="n">${lapsedCards().length}</span>`:""}</button>
         <button class="chipbtn" data-free="g">Grammar</button>
         <button class="chipbtn" data-free="l">Listening</button>
-        ${lastLesson()?`<button class="chipbtn" data-free="n">Newest words <span class="n">${lessonCards(lastLesson()).length}</span></button>`:""}
+
               </div>
       <p class="small muted">Free practice counts in your progress, but not towards the daily goal.</p></section>
     <div class="box"><div class="rowline"><span>Words learned</span><span class="stat">${stuckCount()} <small>/ ${C.deck.cards.length}</small></span></div></div>`);
   app.querySelectorAll("[data-go]").forEach(b=>b.onclick=()=>startDaily(b.dataset.go));
   app.querySelectorAll("[data-free]").forEach(b=>b.onclick=()=>startFree(b.dataset.free));
   const cta=document.getElementById("cta"); if(cta) cta.onclick=()=>next?startDaily(next,true):startFree("m");
+  const les=document.getElementById("lesson"); if(les) les.onclick=lessonReview;
 }
 function startDaily(p,chain){ const extra=partDone(p); const back={chain:chain&&!extra};
   if(p==="w") words({queue:buildQueue(GOAL.w,false,extra),label:extra?"Words · extra round":"Words",extra,...back,kind:"daily"});
@@ -651,8 +661,7 @@ function startDaily(p,chain){ const extra=partDone(p); const back={chain:chain&&
 function startFree(k){
   if(k==="w") words({queue:buildQueue(8,true),label:"Words · free practice",extra:true,kind:"free"});
   else if(k==="c") cloze({queue:clozeQueue(8),label:"Sentences · free practice"});
-  else if(k==="n"){ const b=lastLesson(); if(!b) return emptyMsg("No recent batch","This word list is not marked with dates.");
-    words({queue:lessonQueue(b,12),label:`Added on ${lessonLabel(b)}`,extra:true,kind:"lesson",batch:b}); }
+  else if(k==="n") return lessonReview();
   else if(k==="m") return repeats();
   else if(k==="g") grammar(true,false); else listen(true,false);
 }
@@ -770,11 +779,11 @@ function words(o){
     sessionShell(`<div class="box center"><h2>${o.kind==="miss"?"Mistakes reviewed":"Words done"}</h2>
       <p class="muted">${o.extra?"Free practice today":"Today"}: ${w[1]} correct out of ${w[0]}.</p>
       <p class="muted">${stuckCount()} words learned · ${missCards().length} open mistakes</p></div>
-      <button class="cta" id="go">${nextP?"Next part: "+PNAME[nextP]:"Home"}</button>
+      <button class="cta" id="go">${nextP?"Next part: "+PNAME[nextP]:(o.review&&lessonTopics(o.batch).length?"On to the lesson's grammar":"Home")}</button>
       <button class="ghost" id="more">${o.kind==="miss"?"Another mistakes round":o.kind==="topic"?"Another round on this topic":o.kind==="lesson"?"Another round from this batch":"8 more words"}</button>
       <button class="ghost" id="cz">Complete sentences</button>`);
     document.getElementById("cz").onclick=()=>cloze({queue:clozeQueue(8),label:"Sentences · free practice"});
-    document.getElementById("go").onclick=()=>o.chain?afterDaily(true):home();
+    document.getElementById("go").onclick=()=>o.chain?afterDaily(true):(o.review&&lessonTopics(o.batch).length?grammar(true,false,lessonTopics(o.batch),`Lesson of ${lessonLabel(o.batch)}`):home());
     document.getElementById("more").onclick=()=>{
       if(o.kind==="miss") words({queue:repeatQueue(12),label:"My mistakes",extra:true,kind:"miss"});
       else if(o.kind==="topic") words({...o,queue:topicQueue(o.topic)});
@@ -821,6 +830,16 @@ const lessonBatches=()=>[...new Set(C.deck.cards.map(c=>lessonDay(c.added)).filt
 const lastLesson=()=>lessonBatches()[0]||null;
 const lessonLabel=b=>{ const d=String(b||"").slice(0,10); const x=new Date(d);
   return isNaN(x)?d:x.toLocaleDateString("en-GB",{day:"numeric",month:"short"}); };
+// the grammar topics that came in with the same lesson, by the week stamped on them
+const lessonTopics=day=>Object.entries(C.grammar.topics||{})
+  .filter(([k,t])=>lessonDay(t.week)===lessonDay(day)&&(C.grammar.items||[]).some(i=>i[0]===k))
+  .map(([k])=>k);
+function lessonReview(){
+  const day=lastLesson(); if(!day) return home();
+  const q=lessonQueue(day,12);
+  if(!q.length) return emptyMsg("Nothing from a recent lesson","More will arrive after the next one.");
+  words({queue:q,label:`Lesson of ${lessonLabel(day)}`,extra:true,kind:"lesson",batch:day,review:true});
+}
 function lessonQueue(batch,n){
   // the ones never met come first, then the ones got wrong, and what already sits well comes last
   const t=today(), pool=lessonCards(batch);
@@ -920,11 +939,12 @@ function gTopicPicker(){
   document.getElementById("quit").onclick=home;
   app.querySelectorAll("[data-t]").forEach(b=>b.onclick=()=>grammar(true,false,b.dataset.t==="__mix"?null:b.dataset.t));
 }
-function grammar(extra,chain,topicSel){
+function grammar(extra,chain,topicSel,label){
   const G=C.grammar, all=gItems();
   if(extra && topicSel===undefined) return gTopicPicker();
   let pick;
-  if(topicSel) pick=gPick(all.filter(x=>x.topic===topicSel),GOAL.g);
+  const wanted=Array.isArray(topicSel)?topicSel:(topicSel?[topicSel]:null);
+  if(wanted) pick=gPick(all.filter(x=>wanted.includes(x.topic)),GOAL.g);
   else {
     const act=gActive(), focus=act.includes(G.focus)?G.focus:act[0];
     const pool=all.filter(x=>act.includes(x.topic));
@@ -936,7 +956,7 @@ function grammar(extra,chain,topicSel){
   function show(){
     if(i>=pick.length) return done();
     const x=pick[i], t=G.topics[x.topic]||{name:x.topic,rule:""}, opts=shuffle(x.o), first=!shown.has(x.topic); shown.add(x.topic);
-    sessionShell(`<div class="top"><span>Grammar${extra?" · free practice":""}</span><span>${i+1}/${pick.length}</span></div>
+    sessionShell(`<div class="top"><span>${label?esc(label)+" · grammar":"Grammar"+(extra?" · free practice":"")}</span><span>${i+1}/${pick.length}</span></div>
       <div class="bar"><i style="width:${i/pick.length*100}%"></i></div>
       <details class="box" ${first?"open":""}><summary><b>${esc(t.name)}</b> <span class="small muted">(the rule in brief)</span></summary><p class="small" style="margin-top:8px">${esc(t.rule)}</p></details>
       <div class="box"><p class="prompt es" lang="es">${esc(x.es).replace("___",'<span class="gap"></span>')}</p><p class="small muted es" lang="es">${esc(x.hint)}</p></div>
