@@ -238,6 +238,23 @@ let deck=null, deckNote="";               // deck null means the built-in list
 const hash36=s=>{ let h=5381; for(let i=0;i<s.length;i++) h=((h*33)^s.charCodeAt(i))>>>0; return h.toString(36); };
 const storeKey=()=>deck?STORE+"::"+hash36(deck.src||deck.name):STORE;
 function readDeck(){ try{ return JSON.parse(localStorage.getItem(DECK_KEY)||"null"); }catch(e){ return null; } }
+// Loading a list again marks the words the previous version did not have, so
+// the newest-words round works for a list someone keeps themselves. The first
+// load marks nothing: there is nothing to compare against, and dating the whole
+// list would make the round mean "all of it".
+function markNew(list, src, name){
+  const prev=readDeck();
+  const same=prev&&prev.list&&prev.list.cards&&(src?prev.src===src:(!prev.src&&prev.name===name));
+  if(!same) return list;
+  const had=new Map(prev.list.cards.map(c=>[c.id,c.added]));
+  list.cards.forEach(c=>{ const a=had.get(c.id); if(a) c.added=a; });
+  const fresh=list.cards.filter(c=>!had.has(c.id));
+  // barely any overlap means a different list, not an update, so nothing is marked
+  if(!fresh.length||fresh.length>list.cards.length/2) return list;
+  const stamp=today();
+  fresh.forEach(c=>{ c.added=stamp; });
+  return list;
+}
 function writeDeck(d){
   try{ localStorage.setItem(DECK_KEY,JSON.stringify(d)); return ""; }
   catch(e){ return "That list is too large to keep on this phone. Try a shorter one."; }
@@ -555,7 +572,7 @@ async function boot(){
     if(!d) throw new Error("deck");
     C.deck=d; if(g) C.grammar=g; if(c) C.clips=c;
     if(asked){
-      try{ const got=await fetchList(asked); deck={src:asked,name:asked,list:got}; deckNote=writeDeck(deck); }
+      try{ const got=markNew(await fetchList(asked),asked,asked); deck={src:asked,name:asked,list:got}; deckNote=writeDeck(deck); }
       catch(e){ deckNote=e.message; }
     }
     if(deck) C.deck=deck.list;
@@ -570,7 +587,7 @@ async function boot(){
   // a list behind a link is refreshed in the background; the new words appear
   // next time the app opens, so a round in progress is never swapped underneath
   if(deck&&deck.src&&!asked) fetchList(deck.src)
-    .then(got=>{ writeDeck({...deck,list:got}); })
+    .then(got=>{ writeDeck({...deck,list:markNew(got,deck.src,deck.name)}); })
     .catch(()=>{});
 }
 
@@ -1195,6 +1212,15 @@ function deckSetup(first){
   wireDeckBox(first);
 }
 
+// what markNew would mark, without changing anything, for the preview
+function countNew(list, src, name){
+  const prev=readDeck();
+  const same=prev&&prev.list&&prev.list.cards&&(src?prev.src===src:(!prev.src&&prev.name===name));
+  if(!same) return 0;
+  const had=new Set(prev.list.cards.map(c=>c.id));
+  const fresh=list.cards.filter(c=>!had.has(c.id)).length;
+  return fresh>list.cards.length/2?0:fresh;
+}
 function showPreview(){
   const box=document.getElementById("preview");
   if(!pending){ box.innerHTML=""; return; }
@@ -1203,11 +1229,14 @@ function showPreview(){
     <p><b>${list.cards.length} words</b> were read from ${esc(name)}.</p>
     <ul class="list">${few.map(c=>`<li><span class="es" lang="es">${esc(c.es)}</span><span class="muted">${esc(c.he)}</span></li>`).join("")}</ul>
     <p class="small muted">${list.cards.filter(c=>Array.isArray(c.cl)).length} of them have an example the app can turn into a fill-in-the-blank.</p>
+    ${(()=>{ const n=countNew(list,pending.src||"",pending.name);
+      return n?`<p class="small"><b>${n} ${n>1?"words are":"word is"} new since you last loaded this list.</b> They get a round of their own on the home screen.</p>`:""; })()}
     ${list.skipped.length?`<p class="small" style="color:var(--bad)">${list.skipped.length} row${list.skipped.length>1?"s":""} left out: ${esc(list.skipped.slice(0,3).join("; "))}${list.skipped.length>3?"…":""}</p>`:""}
     <button class="cta" id="useit">Yes, use this list</button>
     <button class="ghost" id="dropit">No, let me try again</button></div>`;
   document.getElementById("useit").onclick=()=>{
-    const err=writeDeck({src:pending.src||"",name:pending.name,list:pending.list});
+    const err=writeDeck({src:pending.src||"",name:pending.name,
+      list:markNew(pending.list,pending.src||"",pending.name)});
     if(err){ document.getElementById("deckmsg").textContent=err; return; }
     location.reload();
   };
