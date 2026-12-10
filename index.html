@@ -349,7 +349,7 @@ function home(){
       <div class="chips">
         <button class="chipbtn" data-free="w">מילים</button>
         <button class="chipbtn" data-free="c">משפטים</button>
-        <button class="chipbtn" data-free="m">הטעויות שלי${miss?` <span class="n">${miss}</span>`:""}</button>
+        <button class="chipbtn" data-free="m">הטעויות שלי${lapsedCards().length?` <span class="n">${lapsedCards().length}</span>`:""}</button>
         <button class="chipbtn" data-free="g">דקדוק</button>
         <button class="chipbtn" data-free="l">שמיעה</button>
         ${lastLesson()?`<button class="chipbtn" data-free="n">המילים האחרונות <span class="n">${lessonCards(lastLesson()).length}</span></button>`:""}
@@ -369,7 +369,7 @@ function startFree(k){
   else if(k==="c") cloze({queue:clozeQueue(8),label:"משפטים · תרגול חופשי"});
   else if(k==="n"){ const b=lastLesson(); if(!b) return emptyMsg("אין שיעור אחרון","החפיסה לא מסומנת לפי תאריכים.");
     words({queue:lessonQueue(b,12),label:`נוספו ב-${lessonLabel(b)}`,extra:true,kind:"lesson",batch:b}); }
-  else if(k==="m"){ const q=shuffle(missCards()).slice(0,12); if(!q.length) return emptyMsg("אין טעויות פתוחות","כל מילה שתטעי בה תיכנס לכאן, ותצא אחרי שלוש תשובות נכונות בימים שונים."); words({queue:q,label:"הטעויות שלי",extra:true,kind:"miss"}); }
+  else if(k==="m") return repeats();
   else if(k==="g") grammar(true,false); else listen(true,false);
 }
 function emptyMsg(t,s){ sessionShell(`<div class="box center"><h2>${esc(t)}</h2><p class="muted">${esc(s)}</p></div><button class="cta" id="bk">לדף הבית</button>`); document.getElementById("bk").onclick=home; }
@@ -488,13 +488,41 @@ function words(o){
     document.getElementById("cz").onclick=()=>cloze({queue:clozeQueue(8),label:"משפטים · תרגול חופשי"});
     document.getElementById("go").onclick=()=>o.chain?afterDaily(true):home();
     document.getElementById("more").onclick=()=>{
-      if(o.kind==="miss") startFree("m");
+      if(o.kind==="miss") words({queue:repeatQueue(12),label:"הטעויות שלי",extra:true,kind:"miss"});
       else if(o.kind==="topic") words({...o,queue:topicQueue(o.topic)});
       else if(o.kind==="lesson") words({...o,queue:lessonQueue(o.batch,12)});
       else words({queue:buildQueue(8,true),label:"מילים · תרגול חופשי",extra:true,kind:"free"});
     };
   }
   show();
+}
+
+// ---------- הטעויות שחוזרות
+// כל מילה שטעית בה אי פעם, ממוינת לפי כמה פעמים. בלי סף שרירותי, כי
+// מספר הטעויות משתנה מאוד לפי כמה התרגול קשה
+const lapsedCards=()=>C.deck.cards.filter(c=>S.srs[c.id]?.lapses)
+  .sort((a,b)=>S.srs[b.id].lapses-S.srs[a.id].lapses||(S.srs[b.id].miss?1:0)-(S.srs[a.id].miss?1:0));
+function repeatQueue(n){
+  // המילים שנכשלת בהן הכי הרבה פעמים קודם, ומתוכן מדגם אקראי כדי שלא יהיה אותו סבב
+  const pool=lapsedCards();
+  return shuffle(pool.slice(0,Math.max(n,Math.ceil(pool.length/2)))).slice(0,n);
+}
+function repeats(){
+  tab=""; if(tts) speechSynthesis.cancel();
+  const all=lapsedCards(), again=all.filter(c=>S.srs[c.id].lapses>1), open=all.filter(c=>S.srs[c.id].miss);
+  if(!all.length) return emptyMsg("עוד לא טעית באף מילה","כל מילה שתטעי בה תופיע כאן, עם כמה פעמים טעית בה.");
+  const row=c=>{ const r=S.srs[c.id];
+    return `<li><span class="es" lang="es">${esc(c.es)}</span><span class="muted">${esc(c.he)} · <b>${r.lapses}</b>${r.lapses>1?" פעמים":" פעם"}${r.miss?" · פתוחה":""}</span></li>`; };
+  sessionShell(`<h1>הטעויות שלי</h1>
+    <div class="box"><div class="rowline"><span>מילים שטעית בהן</span><span class="stat">${all.length}</span></div>
+      <div class="rowline"><span>מתוכן יותר מפעם אחת</span><span class="stat">${again.length}</span></div>
+      <div class="rowline"><span>פתוחות כרגע</span><span class="stat">${open.length}</span></div></div>
+    <button class="cta" id="go">לתרגל ${Math.min(12,all.length)} מהן</button>
+    <div class="box"><h3>לפי כמה פעמים טעית</h3><ul class="list">${all.slice(0,40).map(row).join("")}</ul>
+      ${all.length>40?`<p class="small muted">מוצגות 40 הראשונות מתוך ${all.length}.</p>`:""}</div>
+    <button class="ghost" id="bk">לחזור לדף הבית</button>`);
+  document.getElementById("go").onclick=()=>words({queue:repeatQueue(12),label:"הטעויות שלי",extra:true,kind:"miss"});
+  document.getElementById("bk").onclick=home;
 }
 
 // ---------- המילים שנוספו בשיעור האחרון
@@ -760,7 +788,7 @@ function progress(){
     ...Object.entries(gT).filter(([,x])=>x.n>=4).map(([k,x])=>({label:"דקדוק: "+(G.topics?.[k]?.name||k),v:pct(x.ok,x.n)})),
     ...(lN>=3?[{label:`שמיעה (מהירות ${Math.round(S.rate*100)}%)`,v:pct(lOk,lN)}]:[])];
   const sorted=units.slice().sort((a,b)=>a.v-b.v), weak=sorted.filter(u=>u.v<75).slice(0,3), strong=sorted.slice().reverse().filter(u=>u.v>=80).slice(0,3);
-  const hard=C.deck.cards.filter(c=>S.srs[c.id]?.lapses).sort((a,b)=>S.srs[b.id].lapses-S.srs[a.id].lapses).slice(0,8);
+  const hard=lapsedCards().slice(0,8);
   const miss=missCards().length;
   let rec;
   if(!units.length) rec=B?`עדיין אין מספיק תרגול כדי לחשב. לפי מבחן הרמה, הדגש הוא על ${B.weak.slice(0,2).join(" ועל ")}.`:"תרגלי כמה ימים ואחשב המלצה.";
