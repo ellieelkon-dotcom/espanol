@@ -101,7 +101,7 @@ def check_deck():
             continue
         where = f"{name} card {cid}"
         # cl is the sentence-completion blank: Spanish only, so it must match exactly
-        for field in ("es", "ex", "kind", "cl"):
+        for field in ("es", "ex", "kind", "cl", "added"):
             same(where, field, card.get(field), other.get(field))
         for field in ("he", "exHe", "topic"):
             check_translated(where, field, card.get(field, ""), other.get(field, ""))

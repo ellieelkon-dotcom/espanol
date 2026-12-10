@@ -620,6 +620,7 @@ function home(){
         <button class="chipbtn" data-free="m">My mistakes${miss?` <span class="n">${miss}</span>`:""}</button>
         <button class="chipbtn" data-free="g">Grammar</button>
         <button class="chipbtn" data-free="l">Listening</button>
+        ${lastLesson()?`<button class="chipbtn" data-free="n">Newest words <span class="n">${lessonCards(lastLesson()).length}</span></button>`:""}
               </div>
       <p class="small muted">Free practice counts in your progress, but not towards the daily goal.</p></section>
     <div class="box"><div class="rowline"><span>Words learned</span><span class="stat">${stuckCount()} <small>/ ${C.deck.cards.length}</small></span></div></div>`);
@@ -633,6 +634,8 @@ function startDaily(p,chain){ const extra=partDone(p); const back={chain:chain&&
 function startFree(k){
   if(k==="w") words({queue:buildQueue(8,true),label:"Words · free practice",extra:true,kind:"free"});
   else if(k==="c") cloze({queue:clozeQueue(8),label:"Sentences · free practice"});
+  else if(k==="n"){ const b=lastLesson(); if(!b) return emptyMsg("No recent batch","This word list is not marked with dates.");
+    words({queue:lessonQueue(b,12),label:`Added on ${lessonLabel(b)}`,extra:true,kind:"lesson",batch:b}); }
   else if(k==="m"){ const q=shuffle(missCards()).slice(0,12); if(!q.length) return emptyMsg("No open mistakes","Every word you get wrong goes here, and leaves after three correct answers on different days."); words({queue:q,label:"My mistakes",extra:true,kind:"miss"}); }
   else if(k==="g") grammar(true,false); else listen(true,false);
 }
@@ -747,17 +750,32 @@ function words(o){
       <p class="muted">${o.extra?"Free practice today":"Today"}: ${w[1]} correct out of ${w[0]}.</p>
       <p class="muted">${stuckCount()} words learned · ${missCards().length} open mistakes</p></div>
       <button class="cta" id="go">${nextP?"Next part: "+PNAME[nextP]:"Home"}</button>
-      <button class="ghost" id="more">${o.kind==="miss"?"Another mistakes round":o.kind==="topic"?"Another round on this topic":"8 more words"}</button>
+      <button class="ghost" id="more">${o.kind==="miss"?"Another mistakes round":o.kind==="topic"?"Another round on this topic":o.kind==="lesson"?"Another round from this batch":"8 more words"}</button>
       <button class="ghost" id="cz">Complete sentences</button>`);
     document.getElementById("cz").onclick=()=>cloze({queue:clozeQueue(8),label:"Sentences · free practice"});
     document.getElementById("go").onclick=()=>o.chain?afterDaily(true):home();
     document.getElementById("more").onclick=()=>{
       if(o.kind==="miss") startFree("m");
       else if(o.kind==="topic") words({...o,queue:topicQueue(o.topic)});
+      else if(o.kind==="lesson") words({...o,queue:lessonQueue(o.batch,12)});
       else words({queue:buildQueue(8,true),label:"Words · free practice",extra:true,kind:"free"});
     };
   }
   show();
+}
+
+// ---------- the words that came in with the latest lesson
+// every card carries the date it entered the list; tools/stamp-added.py writes it
+const lessonCards=b=>C.deck.cards.filter(c=>c.added===b);
+const lessonBatches=()=>[...new Set(C.deck.cards.map(c=>c.added).filter(Boolean))].sort().reverse();
+const lastLesson=()=>lessonBatches()[0]||null;
+const lessonLabel=b=>{ const d=String(b||"").slice(0,10); const x=new Date(d);
+  return isNaN(x)?d:x.toLocaleDateString("en-GB",{day:"numeric",month:"short"}); };
+function lessonQueue(batch,n){
+  // the ones never met come first, then the ones got wrong, and what already sits well comes last
+  const t=today(), pool=lessonCards(batch);
+  const rank=c=>{ const r=S.srs[c.id]; if(!r) return 0; if(r.miss) return 1; if(r.due<=t) return 2; return 3+r.b; };
+  return shuffle(pool).sort((a,b)=>rank(a)-rank(b)).slice(0,n);
 }
 
 // ---------- sentence completion

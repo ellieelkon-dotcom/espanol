@@ -352,6 +352,7 @@ function home(){
         <button class="chipbtn" data-free="m">הטעויות שלי${miss?` <span class="n">${miss}</span>`:""}</button>
         <button class="chipbtn" data-free="g">דקדוק</button>
         <button class="chipbtn" data-free="l">שמיעה</button>
+        ${lastLesson()?`<button class="chipbtn" data-free="n">המילים האחרונות <span class="n">${lessonCards(lastLesson()).length}</span></button>`:""}
         <a class="chipbtn" href="https://claude.ai/artifact/88knH6LXtez1uWJQzt9nvg" target="_blank" rel="noopener" style="text-decoration:none">כתיבה ב-Claude</a>
       </div>
       <p class="small muted">תרגול חופשי נספר בהתקדמות, אבל לא במקום היעד היומי.</p></section>
@@ -366,6 +367,8 @@ function startDaily(p,chain){ const extra=partDone(p); const back={chain:chain&&
 function startFree(k){
   if(k==="w") words({queue:buildQueue(8,true),label:"מילים · תרגול חופשי",extra:true,kind:"free"});
   else if(k==="c") cloze({queue:clozeQueue(8),label:"משפטים · תרגול חופשי"});
+  else if(k==="n"){ const b=lastLesson(); if(!b) return emptyMsg("אין שיעור אחרון","החפיסה לא מסומנת לפי תאריכים.");
+    words({queue:lessonQueue(b,12),label:`נוספו ב-${lessonLabel(b)}`,extra:true,kind:"lesson",batch:b}); }
   else if(k==="m"){ const q=shuffle(missCards()).slice(0,12); if(!q.length) return emptyMsg("אין טעויות פתוחות","כל מילה שתטעי בה תיכנס לכאן, ותצא אחרי שלוש תשובות נכונות בימים שונים."); words({queue:q,label:"הטעויות שלי",extra:true,kind:"miss"}); }
   else if(k==="g") grammar(true,false); else listen(true,false);
 }
@@ -480,17 +483,32 @@ function words(o){
       <p class="muted">${o.extra?"בתרגול החופשי היום":"היום"}: ${w[1]} נכונות מתוך ${w[0]}.</p>
       <p class="muted">${stuckCount()} מילים נשמרו · ${missCards().length} טעויות פתוחות</p></div>
       <button class="cta" id="go">${nextP?"לחלק הבא: "+PNAME[nextP]:"לדף הבית"}</button>
-      <button class="ghost" id="more">${o.kind==="miss"?"עוד סבב טעויות":o.kind==="topic"?"עוד סבב בנושא":"עוד 8 מילים"}</button>
+      <button class="ghost" id="more">${o.kind==="miss"?"עוד סבב טעויות":o.kind==="topic"?"עוד סבב בנושא":o.kind==="lesson"?"עוד סבב מהשיעור":"עוד 8 מילים"}</button>
       <button class="ghost" id="cz">להשלים משפטים</button>`);
     document.getElementById("cz").onclick=()=>cloze({queue:clozeQueue(8),label:"משפטים · תרגול חופשי"});
     document.getElementById("go").onclick=()=>o.chain?afterDaily(true):home();
     document.getElementById("more").onclick=()=>{
       if(o.kind==="miss") startFree("m");
       else if(o.kind==="topic") words({...o,queue:topicQueue(o.topic)});
+      else if(o.kind==="lesson") words({...o,queue:lessonQueue(o.batch,12)});
       else words({queue:buildQueue(8,true),label:"מילים · תרגול חופשי",extra:true,kind:"free"});
     };
   }
   show();
+}
+
+// ---------- המילים שנוספו בשיעור האחרון
+// כל כרטיס נושא את התאריך שבו נכנס לחפיסה. השדה נכתב ב-tools/stamp-added.py
+const lessonCards=b=>C.deck.cards.filter(c=>c.added===b);
+const lessonBatches=()=>[...new Set(C.deck.cards.map(c=>c.added).filter(Boolean))].sort().reverse();
+const lastLesson=()=>lessonBatches()[0]||null;
+const lessonLabel=b=>{ const d=String(b||"").slice(0,10); const x=new Date(d);
+  return isNaN(x)?d:x.toLocaleDateString("he-IL",{day:"numeric",month:"numeric"}); };
+function lessonQueue(batch,n){
+  // מילים שעוד לא פגשת קודם, אחר כך כאלה שטעית בהן, ורק בסוף מה שכבר יושב טוב
+  const t=today(), pool=lessonCards(batch);
+  const rank=c=>{ const r=S.srs[c.id]; if(!r) return 0; if(r.miss) return 1; if(r.due<=t) return 2; return 3+r.b; };
+  return shuffle(pool).sort((a,b)=>rank(a)-rank(b)).slice(0,n);
 }
 
 // ---------- sentence completion
