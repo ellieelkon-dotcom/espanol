@@ -815,8 +815,9 @@ function repeats(){
 
 // ---------- the words that came in with the latest lesson
 // every card carries the date it entered the list; tools/stamp-added.py writes it
-const lessonCards=b=>C.deck.cards.filter(c=>c.added===b);
-const lessonBatches=()=>[...new Set(C.deck.cards.map(c=>c.added).filter(Boolean))].sort().reverse();
+const lessonDay=a=>String(a||"").slice(0,10);
+const lessonCards=b=>C.deck.cards.filter(c=>lessonDay(c.added)===lessonDay(b));
+const lessonBatches=()=>[...new Set(C.deck.cards.map(c=>lessonDay(c.added)).filter(Boolean))].sort().reverse();
 const lastLesson=()=>lessonBatches()[0]||null;
 const lessonLabel=b=>{ const d=String(b||"").slice(0,10); const x=new Date(d);
   return isNaN(x)?d:x.toLocaleDateString("en-GB",{day:"numeric",month:"short"}); };

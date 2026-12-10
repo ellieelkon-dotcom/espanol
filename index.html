@@ -531,8 +531,9 @@ function repeats(){
 
 // ---------- המילים שנוספו בשיעור האחרון
 // כל כרטיס נושא את התאריך שבו נכנס לחפיסה. השדה נכתב ב-tools/stamp-added.py
-const lessonCards=b=>C.deck.cards.filter(c=>c.added===b);
-const lessonBatches=()=>[...new Set(C.deck.cards.map(c=>c.added).filter(Boolean))].sort().reverse();
+const lessonDay=a=>String(a||"").slice(0,10);
+const lessonCards=b=>C.deck.cards.filter(c=>lessonDay(c.added)===lessonDay(b));
+const lessonBatches=()=>[...new Set(C.deck.cards.map(c=>lessonDay(c.added)).filter(Boolean))].sort().reverse();
 const lastLesson=()=>lessonBatches()[0]||null;
 const lessonLabel=b=>{ const d=String(b||"").slice(0,10); const x=new Date(d);
   return isNaN(x)?d:x.toLocaleDateString("he-IL",{day:"numeric",month:"numeric"}); };
