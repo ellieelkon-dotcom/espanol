@@ -261,10 +261,15 @@ function dist(a,b){ // edit distance, used only to forgive a single typo
     prev=row; }
   return prev[b.length];
 }
-// "ok" exact once accents and articles are ignored, "near" one typo away, "bad" otherwise
+// "ok" exact once accents and articles are ignored, "near" one typo away or the
+// right word without its preposition, "bad" otherwise
+const PREP=/ (de|a|con|en|por|para|que)$/;
 function judge(typed,list){
   const t=noArt(flat(typed)); if(!t) return "bad";
   if(list.some(a=>a===t||noArt(a)===t)) return "ok";
+  // "prescindir" for "prescindir de" is the right verb with the preposition
+  // dropped, so it counts as close and the full form is shown
+  if(list.some(a=>PREP.test(a)&&a.replace(PREP,"")===t)) return "near";
   if(list.some(a=>a.length>=5&&dist(a,t)<=1)) return "near";
   return "bad";
 }
